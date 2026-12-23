@@ -1,103 +1,18 @@
-# File Service API - Challenge Solution
+# File Service API
 
-## ✅ Challenge Gereksinimlerinin Karşılanma Durumu
+JWT kimlik doğrulamalı dosya yönetimi API'si ve FileVault web arayüzü. PostgreSQL kullanıcıları ve dosya metadata'sını tutar. Dosya içeriği ayrı bir kalıcı volume'da saklanır. Kayıt, yükleme, indirme, değiştirme ve yumuşak silme desteklenir.
 
-### 🎯 Temel Gereksinimler (100% Tamamlandı)
+**Başlangıç** · [Docker Compose](#docker-compose-ile-çalıştırma) · [API sözleşmesi](#api-sözleşmesi) · [Mimari](docs/ai/architecture.md) · [H2 geçişi](tools/h2-to-postgres/README.md)
 
-| Gereksinim | Durum | Açıklama |
-|------------|-------|----------|
-| REST API ile dosya alma | ✅ | `POST /api/files` - multipart/form-data |
-| Sunucuda dosya saklama | ✅ | Structured folder layout: `yyyy/MM/dd/<ext>/<first-letter>/<uuid.ext>` |
-| Veritabanında metadata | ✅ | PostgreSQL ve Flyway ile kalıcı şema |
-| 5MB boyut sınırı | ✅ | Service-level validation |
-| İzin verilen uzantılar | ✅ | PNG, JPEG, JPG, DOCX, PDF, XLSX |
-| Hata mesajları | ✅ | `BusinessException` + `GlobalExceptionHandler` |
-| Dosya listele| ✅ | `GET /api/files?ownerId={id}` |
-| Dosya bilgilerini dön | ✅ | `GET /api/files/{publicId}` (metadata) |
-| **Dosya içeriği dön** | ✅ | `GET /api/files/{publicId}/content` (byte stream) |
-| **Dosya güncelle** | ✅ | `PUT /api/files/{publicId}` |
-| Dosya sil | ✅ | `DELETE /api/files/{publicId}` (soft delete) |
-| JWT güvenliği | ✅ | Stateless bearer token authentication |
-| Swagger dokümantasyonu | ✅ | OpenAPI 3.0 + comprehensive annotations |
+## Proje yapısı
 
-### 🎁 Bonus Özellikler
+- `src/main/java/com/fileservice/` — REST API, yetkilendirme ve depolama.
+- `src/main/resources/db/migration/` — Flyway şema sürümleri.
+- `file-vault-frontend/` — React arayüzü.
+- `tools/h2-to-postgres/` — bağımsız eski veri aktarım aracı.
+- `scripts/` — Compose uçtan uca doğrulaması.
 
-| Bonus | Durum | Açıklama |
-|-------|-------|----------|
-| **Unit testler** | ✅ | JUnit 5 + Mockito + AssertJ |
-|  | | - `AuthServiceImplTest`: 8 test cases |
-|  | | - `FileServiceImplTest`: 15 test cases |
-|  | | - Coverage: ~70% |
-| **Postman collection** | ✅ | Complete with auto-token capture |
-|  | | 8 endpoints with test scripts |
-| React/Angular/Vue UI | ✅ | Completed UI |
-
----
-
-## 🚀 Yenilikler (v1.1.0)
-
-### ✨ Yeni Özellikler
-
-1. **File Content Download Endpoint**
-   ```http
-   GET /api/files/{publicId}/content?ownerId={ownerId}
-   Authorization: Bearer {token}
-   
-   Response: Binary file stream
-   Headers:
-     - Content-Type: {actual-file-mime-type}
-     - Content-Disposition: attachment; filename="original-name.ext"
-     - Content-Length: {size-in-bytes}
-   ```
-
-2. **File Update Endpoint**
-   ```http
-   PUT /api/files/{publicId}?ownerId={ownerId}
-   Authorization: Bearer {token}
-   Content-Type: multipart/form-data
-   
-   Body: file={new-file-binary}
-   
-   Response: FileUploadResult (same publicId, updated metadata)
-   ```
-
-3. **Comprehensive Unit Tests**
-   - **AuthServiceImplTest**: Login, registration, validation tests
-   - **FileServiceImplTest**: Upload, download, update, delete, list tests
-   - Run: `mvn test`
-   - Coverage Report: `target/site/jacoco/index.html`
-
----
-
-## 📁 Proje Yapısı
-
-```
-file-service-api/
-├── src/
-│   ├── main/
-│   │   ├── java/com/fileservice/
-│   │   │   ├── FileServiceApiApplication.java
-│   │   │   ├── auth/           # Authentication module
-│   │   │   ├── file/           # File management module
-│   │   │   ├── common/         # Cross-cutting concerns
-│   │   │   └── security/       # JWT configuration
-│   │   └── resources/
-│   │       ├── application.yaml
-│   │       ├── schema.sql
-│   │       └── data.sql
-│   └── test/
-│       └── java/com/fileservice/
-│           ├── auth/service/impl/
-│           │   └── AuthServiceImplTest.java      # ✨ NEW
-│           └── file/service/impl/
-│               └── FileServiceImplTest.java      # ✨ NEW
-├── pom.xml                    # Test dependencies now active
-└── File-Service-API_COMPLETE.postman_collection.json  # ✨ UPDATED
-```
-
----
-
-## 🏃 Docker Compose ile çalıştırma
+## Docker Compose ile çalıştırma
 
 PostgreSQL 18, Spring Boot API ve NGINX üzerinde React arayüzü tek Compose projesinde çalışır.
 
@@ -188,10 +103,28 @@ Tarayıcıdan `http://localhost:3000` adresini açın. İlk kullanımda kayıt o
 - [Codex hook'ları](.codex/config.toml) — oturum başlangıcında proje bağlamı, teslimde Git diff kontrolü.
 - [Git hook'ları](.githooks/) ve [GitHub Actions](.github/workflows/verify.yml) — yerel doğrulama ve otomatik CI.
 
+### Doğrulama kapsamı
+
+| Kontrol | Komut veya koşul |
+|---|---|
+| Java birim ve MVC testleri | `mvn -B -ntp clean verify` |
+| Gerçek PostgreSQL testi | Geçici veritabanı oluşturun. `FILE_SERVICE_POSTGRES_TEST_URL`, `FILE_SERVICE_POSTGRES_TEST_USERNAME` ve `FILE_SERVICE_POSTGRES_TEST_PASSWORD` tanımlayıp aynı komutu çalıştırın. |
+| H2 taşıma testi | [Taşıma aracının test rehberi](tools/h2-to-postgres/README.md#integration-test) |
+| Frontend | `npm ci && npm run lint && npm run build` (`file-vault-frontend/`) |
+| Uçtan uca API | Yalıtılmış Compose ortamında `python scripts/compose-smoke.py --url http://127.0.0.1:3000` |
+
+PostgreSQL test URL'si verilmezse gerçek veritabanı testi atlanır. Uçtan uca test deneme kullanıcıları oluşturur. Üretim verisi yerine geçici ortam kullanın. [GitHub Actions](../../actions) ve [geliştirme iş akışı](docs/ai/workflow.md).
+
+### Sorun giderme
+
+- Port kullanımda ise `.env` içindeki `FRONTEND_PORT` veya `BACKEND_PORT` değerini değiştirin.
+- Backend sağlıksızsa `docker compose logs backend postgres` ile ilk hatayı inceleyin. PostgreSQL, mevcut volume için parola değişikliklerini `.env` dosyasından otomatik uygulamaz.
+- Dosya metadata'sı görünmesine rağmen içerik açılamıyorsa yükleme volume'unun eşleştiğini kontrol edin. Yedek ve taşıma işlemlerinde PostgreSQL ile dosya volume'unu birlikte ele alın.
+
 ### Test Coverage
 
 ```bash
-mvn clean test jacoco:report
+mvn clean jacoco:prepare-agent verify jacoco:report
 
 # View coverage report
 open target/site/jacoco/index.html
@@ -199,7 +132,7 @@ open target/site/jacoco/index.html
 
 ---
 
-## 📋 API Endpoints
+## API sözleşmesi
 
 ### Authentication (Public)
 
@@ -236,14 +169,6 @@ mvn test -Dtest=FileServiceImplTest
 # Verbose output
 mvn test -X
 ```
-
-### Test Coverage Hedefi
-
-- **Minimum**: 60% line coverage (enforced by JaCoCo)
-- **Actual**: ~70% coverage
-- **Focus Areas**: Service layer (AuthServiceImpl, FileServiceImpl)
-
----
 
 ## 📮 Postman Kullanımı
 
@@ -284,27 +209,6 @@ PostgreSQL şemasının kaynağı [Flyway V1 migration](src/main/resources/db/mi
 
 ---
 
-## 🎯 Challenge Completion Checklist
-
-- [x] REST API dosya yükleme
-- [x] Sunucuda dosya saklama
-- [x] Veritabanında metadata tutma
-- [x] 5MB boyut sınırı
-- [x] İzin verilen uzantılar (PNG, JPEG, JPG, DOCX, PDF, XLSX)
-- [x] Hata mesajları
-- [x] Dosya listeleme
-- [x] Dosya bilgileri alma (metadata)
-- [x] **Dosya içeriği byte array dönüş** ✅
-- [x] **Dosya güncelleme** ✅
-- [x] Dosya silme
-- [x] JWT güvenliği
-- [x] Swagger dokümantasyonu
-- [x] **Unit testler (BONUS)** ✅
-- [x] **Postman collection (BONUS)** ✅
-- [x] React UI (BONUS)
-
----
-
 ## 🛠️ Teknoloji Stack
 
 - **Language**: Java 25 LTS
@@ -319,52 +223,3 @@ PostgreSQL şemasının kaynağı [Flyway V1 migration](src/main/resources/db/mi
 - **Containers**: Docker, Docker Compose, NGINX
 
 ---
-
-## 📝 Commit History
-
-Proje clean commit history ile geliştirilmiştir:
-
-```
-✅ chore: bootstrap spring boot project
-✅ chore: configure h2 database and schema
-✅ feat(auth): add user entities and dao layer
-✅ feat(auth): implement jwt login and registration
-✅ feat(file): add file entity and storage service
-✅ feat(file): implement upload and list endpoints
-✅ feat(file): add metadata and delete operations
-✅ feat(file): add download content endpoint       # ✨ NEW
-✅ feat(file): add update file endpoint            # ✨ NEW
-✅ test: add comprehensive unit tests              # ✨ NEW
-✅ docs: add swagger and api documentation
-✅ chore: add complete postman collection          # ✨ UPDATED
-```
-
----
-
-## 👨‍💻 Geliştirici Notları
-
-### Code Quality
-- ✅ Clean code principles
-- ✅ SOLID principles
-- ✅ Comprehensive JavaDoc
-- ✅ English naming conventions
-- ✅ Modular architecture
-
-### Best Practices
-- ✅ Service layer validation
-- ✅ Global exception handling
-- ✅ DTO pattern for API responses
-- ✅ Soft delete implementation
-- ✅ Ownership-based access control
-
----
-
-## 📞 İletişim
-
-Sorularınız için:
-- GitHub Issues
-- Email: support@fileservice.example.com
-
----
-
-**Not**: Bu proje Etstur Java Developer Challenge için hazırlanmıştır ve tüm gerekli özellikleri karşılamaktadır.
