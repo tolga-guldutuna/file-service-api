@@ -1,5 +1,7 @@
 # File Service API
 
+**English summary:** File Service API is a JWT-secured file management API with the FileVault React web interface. Users register, then upload, download, replace and soft-delete their own files. PostgreSQL stores users and file metadata, and file contents live on a persistent volume. Stack: Java 25, Spring Boot 4.2.1, PostgreSQL 18, Flyway, React 19, Vite 8 and Docker Compose. The repository also includes AGENTS.md, Copilot instructions, Codex hooks and Git hooks for an AI-assisted development workflow. Quick start: copy .env.example to .env, set POSTGRES_PASSWORD and FILE_SERVICE_JWT_SECRET, then run docker compose up --build -d --wait. The detailed guide below is in Turkish.
+
 JWT kimlik doğrulamalı dosya yönetimi API'si ve FileVault web arayüzü. PostgreSQL kullanıcıları ve dosya metadata'sını tutar. Dosya içeriği ayrı bir kalıcı volume'da saklanır. Kayıt, yükleme, indirme, değiştirme ve yumuşak silme desteklenir.
 
 **Başlangıç** · [Docker Compose](#docker-compose-ile-çalıştırma) · [API sözleşmesi](#api-sözleşmesi) · [Mimari](docs/ai/architecture.md) · [H2 geçişi](tools/h2-to-postgres/README.md)
