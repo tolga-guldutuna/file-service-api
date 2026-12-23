@@ -1,5 +1,7 @@
 package com.fileservice.common.exception;
 
+import org.springframework.http.HttpStatus;
+
 /**
  * Generic unchecked exception type used to signal business rule violations.
  * <p>
@@ -22,13 +24,15 @@ public class BusinessException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
+    private final HttpStatus status;
+
     /**
      * Creates a new {@code BusinessException} with the given message.
      *
      * @param message human-readable description of the business rule violation
      */
     public BusinessException(String message) {
-        super(message);
+        this(HttpStatus.BAD_REQUEST, message);
     }
 
     /**
@@ -39,5 +43,14 @@ public class BusinessException extends RuntimeException {
      */
     public BusinessException(String message, Throwable cause) {
         super(message, cause);
+        this.status = HttpStatus.BAD_REQUEST;
+    }
+    public BusinessException(HttpStatus status, String message) {
+        super(message);
+        this.status = status;
+    }
+
+    public HttpStatus getStatus() {
+        return status;
     }
 }

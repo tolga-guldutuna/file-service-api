@@ -38,16 +38,16 @@ public class OpenApiConfig {
 
     @Bean
     GroupedOpenApi all() {
-        return GroupedOpenApi.builder().group("all").pathsToMatch("/**/**").build();
+        return GroupedOpenApi.builder().group("all").pathsToMatch("/api/**").build();
     }
 
     @Bean
     GroupedOpenApi auth() {
-        return GroupedOpenApi.builder().group("all").pathsToMatch("/api/auth").build();
+        return GroupedOpenApi.builder().group("auth").pathsToMatch("/api/auth/**").build();
     }
 
     @Bean
     GroupedOpenApi files() {
-        return GroupedOpenApi.builder().group("all").pathsToMatch("/api/files").build();
+        return GroupedOpenApi.builder().group("files").pathsToMatch("/api/files/**").build();
     }
 }

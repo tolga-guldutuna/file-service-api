@@ -11,6 +11,7 @@ import com.fileservice.common.exception.BusinessException;
 import com.fileservice.common.security.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,7 +44,7 @@ public class AuthServiceImpl implements AuthService {
      *     access-token-validity-seconds: 3600
      * </pre>
      */
-    @Value("${security.jwt.access-token-validity-seconds:3600}")
+    @Value("${file-service.security.jwt.expiration-seconds:1800}")
     private long accessTokenValiditySeconds;
 
     /**
@@ -74,7 +75,7 @@ public class AuthServiceImpl implements AuthService {
 
         // Find user by email or fail with a generic authentication error
         User user = userDao.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new BusinessException("Invalid email or password"));
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
 
         // Validate password against stored hash
         boolean passwordMatches = passwordEncoder.matches(
@@ -84,7 +85,7 @@ public class AuthServiceImpl implements AuthService {
 
         if (!passwordMatches) {
             // Use the same generic message for security reasons
-            throw new BusinessException("Invalid email or password");
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
 
         // Create JWT token for the authenticated user

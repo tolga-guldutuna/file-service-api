@@ -20,6 +20,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.io.Resource;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -36,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -282,6 +286,112 @@ class FileServiceImplTest {
     }
 
     @Nested
+    @DisplayName("Storage consistency tests")
+    class StorageConsistencyTests {
+
+        @Test
+        void replacementRetainsOldBytesUntilCommit() throws IOException {
+            FileEntity entity = createTestFileEntity();
+            Path oldPath = tempDir.resolve(entity.getStoragePath());
+            Files.createDirectories(oldPath.getParent());
+            Files.writeString(oldPath, "original");
+            when(fileDao.findForUpdateByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(entity));
+            when(fileDao.save(any(FileEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            TransactionSynchronizationManager.initSynchronization();
+            try {
+                FileUploadResult result = fileService.updateFile(PUBLIC_ID, OWNER_ID,
+                        new MockMultipartFile("file", "replacement.pdf", "application/pdf", "replacement".getBytes()));
+                Path newPath = tempDir.resolve(result.getStoragePath());
+                assertThat(result.getPublicId()).isEqualTo(PUBLIC_ID);
+                assertThat(newPath).isNotEqualTo(oldPath);
+                assertThat(Files.readString(oldPath)).isEqualTo("original");
+                assertThat(Files.readString(newPath)).isEqualTo("replacement");
+
+                for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+                    synchronization.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+                }
+                assertThat(oldPath).doesNotExist();
+                assertThat(newPath).exists();
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        @Test
+        void rolledBackReplacementRemovesNewContentOnly() throws IOException {
+            FileEntity entity = createTestFileEntity();
+            Path oldPath = tempDir.resolve(entity.getStoragePath());
+            Files.createDirectories(oldPath.getParent());
+            Files.writeString(oldPath, "original");
+            when(fileDao.findForUpdateByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(entity));
+            when(fileDao.save(any(FileEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            TransactionSynchronizationManager.initSynchronization();
+            try {
+                FileUploadResult result = fileService.updateFile(PUBLIC_ID, OWNER_ID,
+                        new MockMultipartFile("file", "replacement.pdf", "application/pdf", "replacement".getBytes()));
+                Path newPath = tempDir.resolve(result.getStoragePath());
+                for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+                    synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+                }
+                assertThat(Files.readString(oldPath)).isEqualTo("original");
+                assertThat(newPath).doesNotExist();
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        @Test
+        void failedTransferPreservesOriginalAndRemovesPartialContent() throws IOException {
+            FileEntity entity = createTestFileEntity();
+            Path oldPath = tempDir.resolve(entity.getStoragePath());
+            Files.createDirectories(oldPath.getParent());
+            Files.writeString(oldPath, "original");
+            when(fileDao.findForUpdateByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(entity));
+            when(multipartFile.getOriginalFilename()).thenReturn("replacement.pdf");
+            when(multipartFile.getSize()).thenReturn(5L);
+            when(multipartFile.getContentType()).thenReturn("application/pdf");
+            doAnswer(invocation -> {
+                Files.writeString(invocation.getArgument(0), "partial");
+                throw new IOException("Transfer failed");
+            }).when(multipartFile).transferTo(any(Path.class));
+
+            assertThatThrownBy(() -> fileService.updateFile(PUBLIC_ID, OWNER_ID, multipartFile))
+                    .isInstanceOf(BusinessException.class);
+            assertThat(Files.readString(oldPath)).isEqualTo("original");
+            try (var paths = Files.walk(tempDir)) {
+                assertThat(paths.filter(Files::isRegularFile).toList()).containsExactly(oldPath);
+            }
+            verify(fileDao, never()).save(any(FileEntity.class));
+        }
+
+        @Test
+        void failedDatabaseSaveRemovesUploadedContent() throws IOException {
+            when(userDao.findById(OWNER_ID)).thenReturn(Optional.of(createTestUser()));
+            when(fileDao.save(any(FileEntity.class))).thenThrow(new IllegalStateException("Save failed"));
+
+            assertThatThrownBy(() -> fileService.uploadFile(OWNER_ID,
+                    new MockMultipartFile("file", "sample.pdf", "application/pdf", "content".getBytes())))
+                    .isInstanceOf(IllegalStateException.class);
+            try (var paths = Files.walk(tempDir)) {
+                assertThat(paths.filter(Files::isRegularFile).toList()).isEmpty();
+            }
+        }
+
+        @Test
+        void rejectsStoragePathsOutsideRoot() {
+            FileEntity entity = createTestFileEntity();
+            entity.setStoragePath("../outside.pdf");
+            when(fileDao.findByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> fileService.loadFileAsResource(PUBLIC_ID, OWNER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("Invalid file storage path");
+        }
+    }
+
+    @Nested
     @DisplayName("Delete File Tests")
     class DeleteFileTests {
 
@@ -291,7 +401,7 @@ class FileServiceImplTest {
             // Given
             FileEntity fileEntity = createTestFileEntity();
 
-            when(fileDao.findByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(fileEntity));
+            when(fileDao.findForUpdateByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(fileEntity));
             when(fileDao.save(any(FileEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
             // When
@@ -308,7 +418,7 @@ class FileServiceImplTest {
         @DisplayName("Should throw BusinessException when file not found")
         void deleteFile_WhenFileNotFound_ShouldThrowBusinessException() {
             // Given
-            when(fileDao.findByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.empty());
+            when(fileDao.findForUpdateByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.empty());
 
             // When & Then
             assertThatThrownBy(() -> fileService.deleteFile(OWNER_ID, PUBLIC_ID))
@@ -325,7 +435,7 @@ class FileServiceImplTest {
             FileEntity fileEntity = createTestFileEntity();
             Long otherUserId = 999L;
 
-            when(fileDao.findByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(fileEntity));
+            when(fileDao.findForUpdateByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(fileEntity));
 
             // When & Then
             assertThatThrownBy(() -> fileService.deleteFile(otherUserId, PUBLIC_ID))
@@ -349,7 +459,7 @@ class FileServiceImplTest {
             when(fileDao.findByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.of(fileEntity));
 
             // When
-            FileMetadataResponse response = fileService.getFileMetadata(PUBLIC_ID);
+            FileMetadataResponse response = fileService.getFileMetadata(PUBLIC_ID, OWNER_ID);
 
             // Then
             assertThat(response).isNotNull();
@@ -367,7 +477,7 @@ class FileServiceImplTest {
             when(fileDao.findByPublicIdAndDeletedAtIsNull(PUBLIC_ID)).thenReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> fileService.getFileMetadata(PUBLIC_ID))
+            assertThatThrownBy(() -> fileService.getFileMetadata(PUBLIC_ID, OWNER_ID))
                     .isInstanceOf(BusinessException.class)
                     .hasMessage("File not found");
         }

@@ -35,10 +35,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String email = jwtTokenProvider.getEmailFromToken(token);
                 Long userId = jwtTokenProvider.getUserIdFromToken(token);
 
-                if (email != null) {
+                if (email != null && userId != null && userId > 0) {
                     UsernamePasswordAuthenticationToken authentication =
                             new UsernamePasswordAuthenticationToken(
-                                    email,
+                                    userId,
                                     null,
                                     new ArrayList<>()
                             );

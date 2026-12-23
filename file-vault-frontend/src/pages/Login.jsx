@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { useForm } from 'react-hook-form'
 import { useAuth } from '../context/AuthContext'
 import { authAPI } from '../services/api'
@@ -15,11 +15,9 @@ const Login = () => {
   const {
     register,
     handleSubmit,
-    watch,
+    getValues,
     formState: { errors },
   } = useForm()
-
-  const password = watch('password')
 
   const onSubmit = async (data) => {
     setLoading(true)
@@ -50,14 +48,18 @@ const Login = () => {
         navigate('/dashboard')
       }
     } catch (err) {
-      setError(err.response?.data || 'An error occurred. Please try again.')
+      const data = err.response?.data
+      setError(
+        typeof data === 'string' && data ? data :
+          data?.detail || data?.message || 'An error occurred. Please try again.'
+      )
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4">
+    <div className="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4">
       <div className="max-w-md w-full">
         {/* Card */}
         <div className="bg-white rounded-2xl shadow-xl p-8">
@@ -77,7 +79,7 @@ const Login = () => {
           {/* Error Alert */}
           {error && (
             <div className="mb-6 bg-red-50 border border-red-200 rounded-lg p-4 flex items-start space-x-3">
-              <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
               <p className="text-sm text-red-800">{error}</p>
             </div>
           )}
@@ -139,7 +141,7 @@ const Login = () => {
                   {...register('confirmPassword', {
                     required: 'Please confirm your password',
                     validate: (value) =>
-                      value === password || 'Passwords do not match',
+                      value === getValues('password') || 'Passwords do not match',
                   })}
                   className="input-field"
                   placeholder="••••••••"

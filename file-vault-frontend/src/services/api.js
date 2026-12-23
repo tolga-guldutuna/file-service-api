@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-const API_BASE_URL = 'http://localhost:8080/api'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -27,7 +27,7 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && !error.config?.url?.startsWith('/auth/')) {
       localStorage.removeItem('accessToken')
       localStorage.removeItem('user')
       window.location.href = '/login'
@@ -44,9 +44,9 @@ export const authAPI = {
 
 // File API
 export const fileAPI = {
-  listFiles: (ownerId) => api.get(`/files?ownerId=${ownerId}`),
+  listFiles: (ownerId, signal) => api.get(`/files?ownerId=${ownerId}`, { signal }),
   
-  getMetadata: (publicId) => api.get(`/files/${publicId}`),
+  getMetadata: (publicId, signal) => api.get(`/files/${publicId}`, { signal }),
   
   uploadFile: (ownerId, file, onUploadProgress) => {
     const formData = new FormData()

@@ -14,17 +14,19 @@ Modern, responsive React frontend for the FileVault File Management System.
 
 ## 🛠️ Tech Stack
 
-- **React 18** - UI library
-- **React Router** - Client-side routing
-- **Tailwind CSS** - Utility-first CSS
+- **React 19** - UI library
+- **React Router 8** - Client-side routing
+- **Tailwind CSS 4** - Utility-first CSS
 - **Axios** - HTTP client
 - **React Hook Form** - Form validation
 - **Lucide React** - Beautiful icons
-- **Vite** - Build tool
+- **Vite 8** - Build tool
+- **ESLint 10** - Static analysis
 
 ## 📋 Prerequisites
 
-- Node.js 18+ and npm/yarn
+- Node.js 22.22+ (Node 22 LTS) or Node.js 24+ and npm
+- A modern browser supported by Tailwind CSS 4
 - Backend API running on `http://localhost:8080`
 
 ## 🚀 Getting Started
@@ -32,7 +34,7 @@ Modern, responsive React frontend for the FileVault File Management System.
 ### 1. Install Dependencies
 
 ```bash
-npm install
+npm ci
 ```
 
 ### 2. Start Development Server
@@ -55,6 +57,13 @@ npm run build
 npm run preview
 ```
 
+### 5. Validate
+
+```bash
+npm run lint
+npm audit
+```
+
 ## 📁 Project Structure
 
 ```
@@ -64,7 +73,8 @@ file-vault-frontend/
 │   │   ├── Layout.jsx      # Main layout with header
 │   │   └── ProtectedRoute.jsx
 │   ├── context/           # React Context
-│   │   └── AuthContext.jsx
+│   │   ├── AuthContext.js
+│   │   └── AuthProvider.jsx
 │   ├── pages/             # Page components
 │   │   ├── Login.jsx      # Login/Register page
 │   │   ├── Dashboard.jsx  # File list dashboard
@@ -75,10 +85,10 @@ file-vault-frontend/
 │   ├── App.jsx           # Main app component
 │   ├── main.jsx          # Entry point
 │   └── index.css         # Global styles
-├── public/               # Static assets
 ├── index.html           # HTML template
 ├── vite.config.js       # Vite configuration
-├── tailwind.config.js   # Tailwind configuration
+├── eslint.config.js     # ESLint flat configuration
+├── package-lock.json    # Reproducible dependency versions
 └── package.json         # Dependencies
 ```
 
@@ -89,16 +99,10 @@ file-vault-frontend/
 The API base URL is configured in `src/services/api.js`:
 
 ```javascript
-const API_BASE_URL = 'http://localhost:8080/api'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 ```
 
-To change it, update this constant or use an environment variable:
-
-```javascript
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api'
-```
-
-Then create a `.env` file:
+The default `/api` uses the Vite development proxy or the same-origin production API. To target a different API origin, create a `.env` file before building:
 
 ```bash
 VITE_API_BASE_URL=https://your-api-domain.com/api
@@ -161,11 +165,7 @@ Common utility classes used throughout the app:
 .card            - White card with shadow
 ```
 
-### Custom Colors
-
-Primary color palette (blue):
-- 50-900: Various shades of blue
-- Default: `blue-600` (#2563eb)
+The CSS entry point at `src/index.css` imports Tailwind CSS 4 and defines the shared component styles.
 
 ## 🔐 Authentication Flow
 
@@ -224,17 +224,17 @@ If you get 401 errors:
 
 ### Netlify / Vercel
 
-1. Build the project:
+1. Set the API base URL in the build environment:
+```bash
+VITE_API_BASE_URL=https://your-backend-api.com/api
+```
+
+2. Build the project:
 ```bash
 npm run build
 ```
 
-2. Deploy the `dist` folder
-
-3. Set environment variable:
-```bash
-VITE_API_BASE_URL=https://your-backend-api.com/api
-```
+3. Deploy the `dist` folder
 
 ### Nginx
 

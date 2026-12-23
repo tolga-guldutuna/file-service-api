@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router'
 import Layout from '../components/Layout'
 import { useAuth } from '../context/AuthContext'
 import { fileAPI } from '../services/api'
@@ -26,22 +26,28 @@ const FileDetails = () => {
   const [selectedFile, setSelectedFile] = useState(null)
   const [updating, setUpdating] = useState(false)
 
-  useEffect(() => {
-    loadMetadata()
+  const loadMetadata = useCallback((signal) => {
+    return fileAPI.getMetadata(publicId, signal)
+      .then((response) => {
+        if (signal?.aborted) return
+        setMetadata(response.data)
+        setError('')
+      })
+      .catch((err) => {
+        if (signal?.aborted) return
+        setError('Failed to load file details')
+        console.error(err)
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false)
+      })
   }, [publicId])
 
-  const loadMetadata = async () => {
-    try {
-      setLoading(true)
-      const response = await fileAPI.getMetadata(publicId)
-      setMetadata(response.data)
-    } catch (err) {
-      setError('Failed to load file details')
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
+  useEffect(() => {
+    const controller = new AbortController()
+    loadMetadata(controller.signal)
+    return () => controller.abort()
+  }, [loadMetadata])
 
   const handleDownload = async () => {
     try {
@@ -89,6 +95,7 @@ const FileDetails = () => {
       await fileAPI.updateFile(publicId, user.id, selectedFile)
       setShowUpdateModal(false)
       setSelectedFile(null)
+      setLoading(true)
       loadMetadata() // Reload metadata
       alert('File updated successfully!')
     } catch (err) {
@@ -256,7 +263,7 @@ const FileDetails = () => {
 
       {/* Update Modal */}
       {showUpdateModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-gray-900">

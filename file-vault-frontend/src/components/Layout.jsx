@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { Upload as UploadIcon, User, LogOut, Menu } from 'lucide-react'
 import { useState } from 'react'
@@ -16,7 +16,7 @@ const Layout = ({ children }) => {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
-      <header className="bg-gradient-to-r from-slate-700 to-slate-800 text-white shadow-lg">
+      <header className="bg-linear-to-r from-slate-700 to-slate-800 text-white shadow-lg">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             {/* Logo */}

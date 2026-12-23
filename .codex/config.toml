@@ -1,0 +1,18 @@
+# Read-only project lifecycle hooks. Codex requires hook trust before execution.
+[[hooks.SessionStart]]
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = 'node "$(git rev-parse --show-toplevel)/.codex/hooks/check.mjs" start'
+command_windows = 'node (Join-Path (git rev-parse --show-toplevel) ".codex/hooks/check.mjs") start'
+timeout = 10
+statusMessage = "Checking File Service API context"
+
+[[hooks.Stop]]
+
+[[hooks.Stop.hooks]]
+type = "command"
+command = 'node "$(git rev-parse --show-toplevel)/.codex/hooks/check.mjs" stop'
+command_windows = 'node (Join-Path (git rev-parse --show-toplevel) ".codex/hooks/check.mjs") stop'
+timeout = 10
+statusMessage = "Checking File Service API changes"

@@ -36,7 +36,7 @@ public interface FileService {
      * @param publicId public UUID of the file
      * @return detailed metadata
      */
-    FileMetadataResponse getFileMetadata(String publicId);
+    FileMetadataResponse getFileMetadata(String publicId, Long ownerId);
 
     /**
      * Loads the file content as a Spring Resource for download/streaming.

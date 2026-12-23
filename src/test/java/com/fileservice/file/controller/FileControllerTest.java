@@ -1,6 +1,6 @@
 package com.fileservice.file.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.fileservice.common.exception.BusinessException;
 import com.fileservice.common.exception.GlobalExceptionHandler;
 import com.fileservice.file.pojo.dto.FileListItemResponse;
@@ -8,6 +8,7 @@ import com.fileservice.file.pojo.dto.FileMetadataResponse;
 import com.fileservice.file.pojo.dto.FileUploadResult;
 import com.fileservice.file.service.FileService;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.http.HttpStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,7 @@ class FileControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders
                 .standaloneSetup(fileController)
+                .defaultRequest(get("/").principal(() -> OWNER_ID.toString()))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         objectMapper = new ObjectMapper();
@@ -186,7 +188,7 @@ class FileControllerTest {
                     .updatedAt(Instant.now())
                     .build();
 
-            when(fileService.getFileMetadata(PUBLIC_ID)).thenReturn(metadata);
+            when(fileService.getFileMetadata(PUBLIC_ID, OWNER_ID)).thenReturn(metadata);
 
             // When & Then
             mockMvc.perform(get(FILES_BASE_URL + "/{publicId}", PUBLIC_ID))
@@ -198,22 +200,22 @@ class FileControllerTest {
                     .andExpect(jsonPath("$.sizeBytes").value(1024))
                     .andExpect(jsonPath("$.contentType").value(CONTENT_TYPE));
 
-            verify(fileService, times(1)).getFileMetadata(PUBLIC_ID);
+            verify(fileService, times(1)).getFileMetadata(PUBLIC_ID, OWNER_ID);
         }
 
         @Test
         @DisplayName("Should return 404 when file does not exist")
         void getMetadata_WithNonExistentFile_ShouldReturn404() throws Exception {
             // Given
-            when(fileService.getFileMetadata(PUBLIC_ID))
-                    .thenThrow(new BusinessException("File not found"));
+            when(fileService.getFileMetadata(PUBLIC_ID, OWNER_ID))
+                    .thenThrow(new BusinessException(HttpStatus.NOT_FOUND, "File not found"));
 
             // When & Then
             mockMvc.perform(get(FILES_BASE_URL + "/{publicId}", PUBLIC_ID))
                     .andDo(print())
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isNotFound());
 
-            verify(fileService, times(1)).getFileMetadata(PUBLIC_ID);
+            verify(fileService, times(1)).getFileMetadata(PUBLIC_ID, OWNER_ID);
         }
     }
 
@@ -235,7 +237,7 @@ class FileControllerTest {
                     .build();
 
             when(fileService.loadFileAsResource(PUBLIC_ID, OWNER_ID)).thenReturn(resource);
-            when(fileService.getFileMetadata(PUBLIC_ID)).thenReturn(metadata);
+            when(fileService.getFileMetadata(PUBLIC_ID, OWNER_ID)).thenReturn(metadata);
 
             // When & Then
             mockMvc.perform(get(FILES_BASE_URL + "/{publicId}/content", PUBLIC_ID)
@@ -248,7 +250,7 @@ class FileControllerTest {
                     .andExpect(content().bytes(fileContent));
 
             verify(fileService, times(1)).loadFileAsResource(PUBLIC_ID, OWNER_ID);
-            verify(fileService, times(1)).getFileMetadata(PUBLIC_ID);
+            verify(fileService, times(1)).getFileMetadata(PUBLIC_ID, OWNER_ID);
         }
 
         @Test
@@ -256,13 +258,13 @@ class FileControllerTest {
         void downloadFile_WithNonExistentFile_ShouldReturn404() throws Exception {
             // Given
             when(fileService.loadFileAsResource(PUBLIC_ID, OWNER_ID))
-                    .thenThrow(new BusinessException("File not found"));
+                    .thenThrow(new BusinessException(HttpStatus.NOT_FOUND, "File not found"));
 
             // When & Then
             mockMvc.perform(get(FILES_BASE_URL + "/{publicId}/content", PUBLIC_ID)
                             .param("ownerId", OWNER_ID.toString()))
                     .andDo(print())
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isNotFound());
 
             verify(fileService, times(1)).loadFileAsResource(PUBLIC_ID, OWNER_ID);
         }
@@ -273,16 +275,13 @@ class FileControllerTest {
             // Given
             Long otherUserId = 999L;
 
-            when(fileService.loadFileAsResource(PUBLIC_ID, otherUserId))
-                    .thenThrow(new BusinessException("You are not allowed to access this file"));
-
             // When & Then
             mockMvc.perform(get(FILES_BASE_URL + "/{publicId}/content", PUBLIC_ID)
                             .param("ownerId", otherUserId.toString()))
                     .andDo(print())
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isForbidden());
 
-            verify(fileService, times(1)).loadFileAsResource(PUBLIC_ID, otherUserId);
+            verify(fileService, never()).loadFileAsResource(PUBLIC_ID, otherUserId);
         }
 
         @Test
@@ -522,7 +521,7 @@ class FileControllerTest {
             );
 
             when(fileService.updateFile(eq(PUBLIC_ID), eq(OWNER_ID), any()))
-                    .thenThrow(new BusinessException("File not found"));
+                    .thenThrow(new BusinessException(HttpStatus.NOT_FOUND, "File not found"));
 
             // When & Then
             mockMvc.perform(multipart(FILES_BASE_URL + "/{publicId}", PUBLIC_ID)
@@ -533,7 +532,7 @@ class FileControllerTest {
                                 return request;
                             }))
                     .andDo(print())
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isNotFound());
 
             verify(fileService, times(1)).updateFile(eq(PUBLIC_ID), eq(OWNER_ID), any());
         }
@@ -550,9 +549,6 @@ class FileControllerTest {
                     "Content".getBytes()
             );
 
-            when(fileService.updateFile(eq(PUBLIC_ID), eq(otherUserId), any()))
-                    .thenThrow(new BusinessException("You are not allowed to update this file"));
-
             // When & Then
             mockMvc.perform(multipart(FILES_BASE_URL + "/{publicId}", PUBLIC_ID)
                             .file(file)
@@ -562,9 +558,9 @@ class FileControllerTest {
                                 return request;
                             }))
                     .andDo(print())
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isForbidden());
 
-            verify(fileService, times(1)).updateFile(eq(PUBLIC_ID), eq(otherUserId), any());
+            verify(fileService, never()).updateFile(eq(PUBLIC_ID), eq(otherUserId), any());
         }
     }
 
@@ -591,7 +587,7 @@ class FileControllerTest {
         @DisplayName("Should return 404 when file does not exist")
         void delete_WithNonExistentFile_ShouldReturn404() throws Exception {
             // Given
-            doThrow(new BusinessException("File not found"))
+            doThrow(new BusinessException(HttpStatus.NOT_FOUND, "File not found"))
                     .when(fileService)
                     .deleteFile(OWNER_ID, PUBLIC_ID);
 
@@ -599,7 +595,7 @@ class FileControllerTest {
             mockMvc.perform(delete(FILES_BASE_URL + "/{publicId}", PUBLIC_ID)
                             .param("ownerId", OWNER_ID.toString()))
                     .andDo(print())
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isNotFound());
 
             verify(fileService, times(1)).deleteFile(OWNER_ID, PUBLIC_ID);
         }
@@ -610,17 +606,13 @@ class FileControllerTest {
             // Given
             Long otherUserId = 999L;
 
-            doThrow(new BusinessException("You are not allowed to delete this file"))
-                    .when(fileService)
-                    .deleteFile(otherUserId, PUBLIC_ID);
-
             // When & Then
             mockMvc.perform(delete(FILES_BASE_URL + "/{publicId}", PUBLIC_ID)
                             .param("ownerId", otherUserId.toString()))
                     .andDo(print())
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isForbidden());
 
-            verify(fileService, times(1)).deleteFile(otherUserId, PUBLIC_ID);
+            verify(fileService, never()).deleteFile(otherUserId, PUBLIC_ID);
         }
 
         @Test
