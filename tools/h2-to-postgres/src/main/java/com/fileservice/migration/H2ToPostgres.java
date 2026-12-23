@@ -174,6 +174,19 @@ public final class H2ToPostgres {
 
     private static void bindTimestamp(PreparedStatement insert, int parameter, ResultSet rows,
                                       String column, ZoneId zone) throws SQLException {
+        int sourceType = rows.getMetaData().getColumnType(rows.findColumn(column));
+        if (sourceType == Types.TIMESTAMP_WITH_TIMEZONE) {
+            OffsetDateTime value = rows.getObject(column, OffsetDateTime.class);
+            if (value == null) {
+                insert.setNull(parameter, Types.TIMESTAMP_WITH_TIMEZONE);
+            } else {
+                insert.setObject(parameter, value.withOffsetSameInstant(ZoneOffset.UTC));
+            }
+            return;
+        }
+        if (sourceType != Types.TIMESTAMP) {
+            throw new MigrationFailure("Unsupported legacy timestamp column type.");
+        }
         LocalDateTime value = rows.getObject(column, LocalDateTime.class);
         if (value == null) {
             insert.setNull(parameter, Types.TIMESTAMP_WITH_TIMEZONE);

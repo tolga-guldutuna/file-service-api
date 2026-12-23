@@ -33,14 +33,16 @@ class H2ToPostgresTest {
         try (Connection source = DriverManager.getConnection(sourceUrl, "sa", "");
              Statement statement = source.createStatement()) {
             statement.execute(schema.replace("TIMESTAMP WITH TIME ZONE", "TIMESTAMP"));
+            statement.execute("ALTER TABLE files ALTER COLUMN expires_at TIMESTAMP WITH TIME ZONE");
+            statement.execute("ALTER TABLE files ALTER COLUMN updated_at TIMESTAMP WITH TIME ZONE");
             statement.execute("INSERT INTO users VALUES (15, 'a@example.test', '" + HASH + "'), "
                     + "(90, 'b@example.test', '!disabled'), (91, 'c@example.test', 'old plaintext')");
             statement.execute("""
                     INSERT INTO files VALUES (
                         240, '00000000-0000-0000-0000-000000000001', 15, 'a.pdf', 'stored.pdf',
                         'PDF', 'application/pdf', 17, '2026/12/23/pdf/S/stored.pdf', NULL,
-                        TRUE, TIMESTAMP '2026-12-24 03:12:00', TIMESTAMP '2026-12-23 01:30:05.123456',
-                        TIMESTAMP '2026-12-23 02:00:05', TIMESTAMP '2026-12-23 03:22:00'
+                        TRUE, TIMESTAMP WITH TIME ZONE '2026-12-24 03:12:00-05:00', TIMESTAMP '2026-12-23 01:30:05.123456',
+                        TIMESTAMP WITH TIME ZONE '2026-12-23 02:00:05.654321+00:00', TIMESTAMP '2026-12-23 03:22:00'
                     )
                     """);
             statement.execute("ALTER TABLE files DROP CONSTRAINT ck_files_allowed_extension");
@@ -95,8 +97,9 @@ class H2ToPostgresTest {
                     assertTrue(rows.getBoolean("is_temp"));
                     assertNull(rows.getString("sha256_hash"));
                     assertEquals(OffsetDateTime.parse("2026-12-22T22:30:05.123456Z"), rows.getObject("created_at", OffsetDateTime.class));
-                    assertEquals(OffsetDateTime.parse("2026-12-24T00:12:00Z"), rows.getObject("expires_at", OffsetDateTime.class));
+                    assertEquals(OffsetDateTime.parse("2026-12-24T08:12:00Z"), rows.getObject("expires_at", OffsetDateTime.class));
                     assertEquals(OffsetDateTime.parse("2026-12-23T00:22:00Z"), rows.getObject("deleted_at", OffsetDateTime.class));
+                    assertEquals(OffsetDateTime.parse("2026-12-23T02:00:05.654321Z"), rows.getObject("updated_at", OffsetDateTime.class));
                 }
                 assertThrows(H2ToPostgres.MigrationFailure.class,
                         () -> H2ToPostgres.migrate(source, target, ZoneId.of("UTC")));

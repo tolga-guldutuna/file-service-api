@@ -7,7 +7,7 @@ This standalone Java 25 utility imports metadata into a fresh PostgreSQL databas
 1. Stop the old application so uploads, replacements and deletes cannot change the data during the backup.
 2. Copy the entire old data directory to a separate backup location (including the H2 `.mv.db` file and the complete configured upload root, normally `data/files`). Keep the original and the backup intact. Protect both from unauthorized access.
 3. Start the PostgreSQL-based application once to apply the Flyway migrations. Stop its backend and frontend while importing. Keep PostgreSQL running. The utility requires successful Flyway migration V1 in the public schema, empty `users` and `files` tables, and a PostgreSQL user with permission to insert, lock and alter both tables.
-4. Determine the timezone in effect when the original H2 application wrote its timezone-free SQL timestamps. Set `H2_TIMESTAMP_ZONE` accordingly (e.g. `Europe/Istanbul`). The default is UTC. The utility converts these values to UTC; it rejects ambiguous or nonexistent times during DST transitions.
+4. Determine the timezone in effect when the original H2 application wrote its timezone-free SQL timestamps. Set `H2_TIMESTAMP_ZONE` accordingly (e.g. `Europe/Istanbul`). The default is UTC. The utility converts these values to UTC; it rejects ambiguous or nonexistent times during DST transitions. For columns already stored as TIMESTAMP WITH TIME ZONE, the original offset determines the UTC instant regardless of this setting.
 
 ## 2. Build the migration tool
 
