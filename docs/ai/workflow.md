@@ -15,11 +15,12 @@
 | Backend implementation | Maven test/verify, focused service/controller tests |
 | JWT or ownership logic | Valid/missing/invalid token, two-user isolation, forbidden mismatched owner |
 | File handling | Upload, invalid extension/size, download, update, soft deletion, storage failure |
-| Schema/configuration | Fresh isolated DB, restart persistence, existing schema compatibility |
+| Schema/configuration | Fresh isolated PostgreSQL, Flyway migrations, Hibernate validation, restart persistence, existing schema compatibility |
 | Frontend implementation | npm ci, lint, build; browser smoke test for user-visible flows |
 | Dependency update | Compatibility, resolved versions, tests/build, frontend npm audit |
 | API contract change | Backend tests, OpenAPI, Postman and frontend integration |
 | Documentation/hooks | Link/path accuracy, syntax and hook execution against a safe fixture |
+| Docker and Compose | Config validation, container build, health checks, API proxy and a full isolated CRUD smoke test |
 
 Use isolated runtime paths. Never use a user's real database or files as test fixtures. Do not put secret values into logs, prompts or sample payloads.
 
@@ -62,7 +63,11 @@ node .codex/hooks/check.mjs start
 node .codex/hooks/check.mjs stop
 ```
 
-GitHub Actions runs the backend verification and frontend reproducible build/lint in separate jobs for pull requests and selected branches. Inspect the job logs for failures before merging.
+GitHub Actions runs backend verification with PostgreSQL integration and migration tests, frontend reproducible build/lint, and Docker Compose smoke verification in separate jobs for pull requests and selected branches. Inspect the job logs for failures before merging.
+
+When changing Docker or PostgreSQL, use the Compose configuration from the repository root with a distinct project name, ports, secrets and volumes for tests. Avoid pointing integration tests at the user's deployment. Use `docker compose down` to stop testing containers; remove only the explicitly isolated test volumes when appropriate. The legacy migration tool must be tested against a synthetic backed-up H2 database and an empty PostgreSQL schema.
+
+For a disposable Compose stack, run `python scripts/compose-smoke.py --url http://127.0.0.1:3000` (adjust the port for the isolated stack). It exercises the frontend proxy, JWT, two-user ownership, upload/list/metadata/download, replacement and deletion.
 
 ## Handoff
 
