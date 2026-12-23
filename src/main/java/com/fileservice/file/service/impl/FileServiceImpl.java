@@ -14,17 +14,20 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -52,7 +55,7 @@ public class FileServiceImpl implements FileService {
      * <p>
      * Example: {@code ./data/files}
      */
-    @Value("${file-storage.root-directory:./data/files}")
+    @Value("${file-service.storage.base-dir:${file-storage.root-directory:./data/files}}")
     private String rootDirectory;
 
     @Transactional
@@ -65,7 +68,7 @@ public class FileServiceImpl implements FileService {
         User owner = userDao.findById(ownerId)
                 .orElseThrow(() -> new BusinessException("Owner not found"));
 
-        String originalFilename = multipartFile.getOriginalFilename();
+        String originalFilename = sanitizeFilename(multipartFile.getOriginalFilename());
         String extension = resolveExtension(originalFilename);
         long sizeBytes = multipartFile.getSize();
 
@@ -75,7 +78,7 @@ public class FileServiceImpl implements FileService {
         validateFile(extension, sizeBytes);
 
         String publicId = UUID.randomUUID().toString();
-        String storedName = publicId + "." + extension.toLowerCase();
+        String storedName = publicId + "." + extension.toLowerCase(Locale.ROOT);
         String contentType = multipartFile.getContentType() != null
                 ? multipartFile.getContentType()
                 : "application/octet-stream";
@@ -83,22 +86,14 @@ public class FileServiceImpl implements FileService {
         // Build storage path: yyyy/MM/dd/<ext>/<first-letter>/<uuid.ext>
         String storagePath = buildStoragePath(extension, storedName);
 
-        // Write file to disk
-        Path target = Path.of(rootDirectory, storagePath);
-        try {
-            Files.createDirectories(target.getParent());
-            multipartFile.transferTo(target);
-        } catch (IOException e) {
-            log.error("Failed to store file on disk", e);
-            throw new BusinessException("Failed to store file on disk");
-        }
+        Path target = storeFile(multipartFile, storagePath, "Failed to store file on disk");
 
         FileEntity entity = new FileEntity();
         entity.setPublicId(publicId);
         entity.setOwner(owner);
         entity.setOriginalName(originalFilename != null ? originalFilename : storedName);
         entity.setStoredName(storedName);
-        entity.setExtension(extension.toUpperCase());
+        entity.setExtension(extension.toUpperCase(Locale.ROOT));
         entity.setContentType(contentType);
         entity.setSizeBytes(sizeBytes);
         entity.setStoragePath(storagePath);
@@ -106,7 +101,7 @@ public class FileServiceImpl implements FileService {
         entity.setExpiresAt(null);
         entity.setSha256Hash(null);
 
-        FileEntity saved = fileDao.save(entity);
+        FileEntity saved = saveFile(entity, target, null);
 
         return FileUploadResult.builder()
                 .publicId(saved.getPublicId())
@@ -128,10 +123,13 @@ public class FileServiceImpl implements FileService {
 
     @Override
     @Transactional(readOnly = true)
-    public FileMetadataResponse getFileMetadata(String publicId) {
+    public FileMetadataResponse getFileMetadata(String publicId, Long ownerId) {
         FileEntity entity = fileDao.findByPublicIdAndDeletedAtIsNull(publicId)
-                .orElseThrow(() -> new BusinessException("File not found"));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "File not found"));
 
+        if (!entity.getOwner().getId().equals(ownerId)) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "File not found");
+        }
         return toMetadata(entity);
     }
 
@@ -139,23 +137,23 @@ public class FileServiceImpl implements FileService {
     @Transactional(readOnly = true)
     public Resource loadFileAsResource(String publicId, Long ownerId) {
         FileEntity entity = fileDao.findByPublicIdAndDeletedAtIsNull(publicId)
-                .orElseThrow(() -> new BusinessException("File not found"));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "File not found"));
 
         // Ownership check
         if (!entity.getOwner().getId().equals(ownerId)) {
-            throw new BusinessException("You are not allowed to access this file");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "You are not allowed to access this file");
         }
 
         try {
-            Path filePath = Path.of(rootDirectory, entity.getStoragePath());
+            Path filePath = resolveStoragePath(entity.getStoragePath());
             Resource resource = new UrlResource(filePath.toUri());
             
-            if (resource.exists() && resource.isReadable()) {
+            if (Files.isRegularFile(filePath) && resource.isReadable()) {
                 return resource;
             } else {
-                throw new BusinessException("File not found on disk or not readable");
+                throw new BusinessException(HttpStatus.NOT_FOUND, "File not found on disk or not readable");
             }
-        } catch (MalformedURLException e) {
+        } catch (IOException e) {
             log.error("Failed to load file as resource: {}", e.getMessage());
             throw new BusinessException("Failed to load file as resource");
         }
@@ -168,58 +166,42 @@ public class FileServiceImpl implements FileService {
             throw new BusinessException("Uploaded file must not be empty");
         }
 
-        // Find existing file
-        FileEntity existingFile = fileDao.findByPublicIdAndDeletedAtIsNull(publicId)
-                .orElseThrow(() -> new BusinessException("File not found"));
+        // Serialize updates and deletes for this file while the transaction is open.
+        FileEntity existingFile = fileDao.findForUpdateByPublicIdAndDeletedAtIsNull(publicId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "File not found"));
 
         // Ownership check
         if (!existingFile.getOwner().getId().equals(ownerId)) {
-            throw new BusinessException("You are not allowed to update this file");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "You are not allowed to update this file");
         }
 
-        String originalFilename = multipartFile.getOriginalFilename();
+        String originalFilename = sanitizeFilename(multipartFile.getOriginalFilename());
         String extension = resolveExtension(originalFilename);
         long sizeBytes = multipartFile.getSize();
 
         // Validate new file
         validateFile(extension, sizeBytes);
 
-        // Delete old file from disk
-        Path oldFilePath = Path.of(rootDirectory, existingFile.getStoragePath());
-        try {
-            Files.deleteIfExists(oldFilePath);
-        } catch (IOException e) {
-            log.warn("Failed to delete old file from disk: {}", e.getMessage());
-            // Continue with update even if old file deletion fails
-        }
+        Path oldFilePath = resolveStoragePath(existingFile.getStoragePath());
 
-        // Create new storage path
-        String storedName = publicId + "." + extension.toLowerCase();
+        // Use a new physical name so the previous content survives a failed replacement.
+        String storedName = UUID.randomUUID() + "." + extension.toLowerCase(Locale.ROOT);
         String contentType = multipartFile.getContentType() != null
                 ? multipartFile.getContentType()
                 : "application/octet-stream";
         String storagePath = buildStoragePath(extension, storedName);
-
-        // Write new file to disk
-        Path target = Path.of(rootDirectory, storagePath);
-        try {
-            Files.createDirectories(target.getParent());
-            multipartFile.transferTo(target);
-        } catch (IOException e) {
-            log.error("Failed to store updated file on disk", e);
-            throw new BusinessException("Failed to store updated file on disk");
-        }
+        Path target = storeFile(multipartFile, storagePath, "Failed to store updated file on disk");
 
         // Update entity
         existingFile.setOriginalName(originalFilename != null ? originalFilename : storedName);
         existingFile.setStoredName(storedName);
-        existingFile.setExtension(extension.toUpperCase());
+        existingFile.setExtension(extension.toUpperCase(Locale.ROOT));
         existingFile.setContentType(contentType);
         existingFile.setSizeBytes(sizeBytes);
         existingFile.setStoragePath(storagePath);
         existingFile.setSha256Hash(null); // Reset hash as content changed
 
-        FileEntity updated = fileDao.save(existingFile);
+        FileEntity updated = saveFile(existingFile, target, oldFilePath);
 
         return FileUploadResult.builder()
                 .publicId(updated.getPublicId())
@@ -233,16 +215,101 @@ public class FileServiceImpl implements FileService {
     @Override
     @Transactional
     public void deleteFile(Long ownerId, String publicId) {
-        FileEntity entity = fileDao.findByPublicIdAndDeletedAtIsNull(publicId)
-                .orElseThrow(() -> new BusinessException("File not found"));
+        FileEntity entity = fileDao.findForUpdateByPublicIdAndDeletedAtIsNull(publicId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "File not found"));
 
         if (!entity.getOwner().getId().equals(ownerId)) {
-            throw new BusinessException("You are not allowed to delete this file");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "You are not allowed to delete this file");
         }
 
         entity.setDeletedAt(Instant.now());
         fileDao.save(entity);
         // Physical delete can be implemented later if required
+    }
+
+    private Path resolveStoragePath(String storagePath) {
+        Path root = Path.of(rootDirectory).toAbsolutePath().normalize();
+        Path relative = Path.of(storagePath);
+        Path resolved = root.resolve(relative).normalize();
+        if (relative.isAbsolute() || !resolved.startsWith(root) || resolved.equals(root)) {
+            throw new BusinessException("Invalid file storage path");
+        }
+
+        // Reject symlinks within the configured root so stored paths cannot escape it.
+        Path current = root;
+        for (Path component : root.relativize(resolved)) {
+            current = current.resolve(component);
+            if (Files.isSymbolicLink(current)) {
+                throw new BusinessException("Invalid file storage path");
+            }
+        }
+        return resolved;
+    }
+
+    private Path storeFile(MultipartFile file, String storagePath, String errorMessage) {
+        Path target = resolveStoragePath(storagePath);
+        boolean created = false;
+        try {
+            Files.createDirectories(target.getParent());
+            Files.createFile(target);
+            created = true;
+            file.transferTo(target);
+            return target;
+        } catch (IOException | RuntimeException ex) {
+            if (created) {
+                deleteStoredFile(target);
+            }
+            log.error(errorMessage, ex);
+            throw new BusinessException(errorMessage, ex);
+        }
+    }
+
+    private FileEntity saveFile(FileEntity entity, Path target, Path previous) {
+        try {
+            FileEntity saved = fileDao.save(entity);
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == STATUS_COMMITTED) {
+                            deleteStoredFile(previous);
+                        } else if (status == STATUS_ROLLED_BACK) {
+                            deleteStoredFile(target);
+                        }
+                    }
+                });
+            } else {
+                deleteStoredFile(previous);
+            }
+            return saved;
+        } catch (RuntimeException ex) {
+            deleteStoredFile(target);
+            throw ex;
+        }
+    }
+
+    private void deleteStoredFile(Path path) {
+        if (path == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException | SecurityException ex) {
+            log.warn("Could not remove stored file {}", path, ex);
+        }
+    }
+
+    private String sanitizeFilename(String filename) {
+        if (filename == null) {
+            return null;
+        }
+        String basename = filename.replace('\\', '/');
+        basename = basename.substring(basename.lastIndexOf('/') + 1)
+                .replaceAll("[\\p{Cntrl}]", "_");
+        if (basename.length() > 255) {
+            throw new BusinessException("File name exceeds 255 characters");
+        }
+        return basename;
     }
 
     // =====================
@@ -257,7 +324,7 @@ public class FileServiceImpl implements FileService {
             throw new BusinessException("File size exceeds the maximum limit of 5 MB");
         }
 
-        String extUpper = extension.toUpperCase();
+        String extUpper = extension.toUpperCase(Locale.ROOT);
         if (!ALLOWED_EXTENSIONS.contains(extUpper)) {
             throw new BusinessException("File extension '" + extension + "' is not allowed");
         }
@@ -318,7 +385,7 @@ public class FileServiceImpl implements FileService {
      */
     private String buildStoragePath(String extension, String storedName) {
         LocalDate today = LocalDate.now();
-        String extLower = extension.toLowerCase();
+        String extLower = extension.toLowerCase(Locale.ROOT);
         char firstLetter = Character.toUpperCase(storedName.charAt(0));
 
         return String.format(

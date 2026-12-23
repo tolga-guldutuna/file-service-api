@@ -99,6 +99,8 @@ file-service-api/
 
 ## 🏃 Çalıştırma
 
+Gereksinimler: Java 25 LTS, Maven 3.9+, Node.js 24 LTS (veya frontend manifestindeki desteklenen sürüm) ve npm.
+
 ### Backend
 
 ```bash
@@ -111,9 +113,38 @@ mvn spring-boot:run
 
 # Access
 # - Swagger UI: http://localhost:8080/swagger-ui/index.html
-# - H2 Console: http://localhost:8080/h2-console
-#   (JDBC URL: jdbc:h2:file:./data/file-service-db;MODE=PostgreSQL)
+# - H2 metadata database: ./data/file-service-db.mv.db
 ```
+
+### Frontend
+
+```bash
+cd file-vault-frontend
+npm ci
+npm run dev
+```
+
+Tarayıcıdan `http://localhost:3000` adresini açın. İlk kullanımda kayıt olun ve giriş yapın. Geliştirme sunucusu API isteklerini backend'e yönlendirir.
+
+### Modernizasyon ve veri geçişi
+
+- Java 25 ve Spring Boot 4.2.1 ile yeni derleme altyapısı.
+- React 19, React Router 8, Vite 8, Tailwind CSS 4 ve ESLint 10 ile güncel frontend.
+- Dosya işlemleri JWT doğrulaması ve kullanıcı sahipliği kontrolü ile korunur. Mevcut `ownerId` parametresi oturumdaki kullanıcıyla eşleşmelidir.
+- Geçersiz oturum veya giriş bilgileri için HTTP 401, izin verilmeyen dosya işlemleri için 403 ve erişilemeyen metadata için 404 kullanılır.
+- Dosya değiştirme işleminde public UUID korunur. Yeni fiziksel dosya ayrı adıyla yazılır, önceki içerik yalnızca başarılı veritabanı işleminin ardından kaldırılır.
+- Yerel veritabanı artık uygulama açılışında silinmez. Geçiş öncesinde `data/` dizinini yedekleyin. Eski BCrypt olmayan örnek hesapların şifreleri devre dışı bırakılır.
+- Varsayılan H2 konsolu kapalıdır. Kayıt ve giriş için API'yi veya frontend'i kullanın.
+- Kalıcı oturum doğrulaması için `FILE_SERVICE_JWT_SECRET` ortam değişkenine en az 32 baytlık rastgele Base64 anahtar atayın. Değişken boşsa çalıştırma başına geçici anahtar oluşturulur ve yeniden başlatmada eski tokenlar geçersiz olur.
+
+### Geliştirme rehberi ve AI araçları
+
+- [AGENTS.md](AGENTS.md) — proje kuralları, güvenlik sınırları ve doğrulama komutları.
+- [Mimari](docs/ai/architecture.md) — katmanlar, veri akışı ve API sözleşmeleri.
+- [Geliştirme iş akışı](docs/ai/workflow.md) — test kapsamı, Git hook kurulumu ve teslim standardı.
+- [Copilot kuralları](.github/copilot-instructions.md) — repo, backend ve frontend kapsamındaki AI talimatları.
+- [Codex hook'ları](.codex/config.toml) — oturum başlangıcında proje bağlamı, teslimde Git diff kontrolü.
+- [Git hook'ları](.githooks/) ve [GitHub Actions](.github/workflows/verify.yml) — yerel doğrulama ve otomatik CI.
 
 ### Test Coverage
 
@@ -260,19 +291,20 @@ CREATE TABLE files (
 - [x] Swagger dokümantasyonu
 - [x] **Unit testler (BONUS)** ✅
 - [x] **Postman collection (BONUS)** ✅
-- [ ] React/Angular/Vue UI (BONUS) - Planlı
+- [x] React UI (BONUS)
 
 ---
 
 ## 🛠️ Teknoloji Stack
 
-- **Language**: Java 21
-- **Framework**: Spring Boot 3.5.8
+- **Language**: Java 25 LTS
+- **Framework**: Spring Boot 4.2.1
 - **Build Tool**: Maven 3.9+
 - **Database**: H2 (embedded, file-based)
-- **Security**: Spring Security + JWT (jjwt 0.12.5)
+- **Security**: Spring Security + JWT (jjwt 0.13.0)
 - **Documentation**: Swagger/OpenAPI 3.0
-- **Testing**: JUnit 5, Mockito, AssertJ
+- **Frontend**: React 19, React Router 8, Vite 8, Tailwind CSS 4
+- **Testing**: JUnit, Mockito, AssertJ
 - **Code Coverage**: JaCoCo
 
 ---

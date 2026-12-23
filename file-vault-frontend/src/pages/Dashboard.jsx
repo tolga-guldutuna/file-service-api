@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router'
 import Layout from '../components/Layout'
 import { useAuth } from '../context/AuthContext'
 import { fileAPI } from '../services/api'
@@ -23,22 +23,28 @@ const Dashboard = () => {
   const [searchTerm, setSearchTerm] = useState('')
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    loadFiles()
-  }, [])
+  const loadFiles = useCallback((signal) => {
+    return fileAPI.listFiles(user.id, signal)
+      .then((response) => {
+        if (signal?.aborted) return
+        setFiles(response.data)
+        setError('')
+      })
+      .catch((err) => {
+        if (signal?.aborted) return
+        setError('Failed to load files')
+        console.error(err)
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false)
+      })
+  }, [user.id])
 
-  const loadFiles = async () => {
-    try {
-      setLoading(true)
-      const response = await fileAPI.listFiles(user.id)
-      setFiles(response.data)
-    } catch (err) {
-      setError('Failed to load files')
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
+  useEffect(() => {
+    const controller = new AbortController()
+    loadFiles(controller.signal)
+    return () => controller.abort()
+  }, [loadFiles])
 
   const handleDownload = async (file) => {
     try {
@@ -66,6 +72,7 @@ const Dashboard = () => {
 
     try {
       await fileAPI.deleteFile(file.publicId, user.id)
+      setLoading(true)
       loadFiles() // Reload list
     } catch (err) {
       alert('Failed to delete file')
@@ -131,7 +138,7 @@ const Dashboard = () => {
               placeholder="Search and filter files..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+              className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-hidden"
             />
           </div>
         </div>
@@ -139,7 +146,7 @@ const Dashboard = () => {
         {/* Error */}
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start space-x-3">
-            <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+            <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
             <p className="text-sm text-red-800">{error}</p>
           </div>
         )}

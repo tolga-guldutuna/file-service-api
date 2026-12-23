@@ -2,21 +2,19 @@ spring:
   application:
     name: file-service-api
 
-  main:
-    allow-bean-definition-overriding: true
-
   profiles:
     default: dev
 
   jackson:
     time-zone: UTC
-    serialization:
-      write-dates-as-timestamps: false
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false
 
   servlet:
     multipart:
       max-file-size: 5MB
-      max-request-size: 5MB
+      max-request-size: 6MB
 
 file-service:
   storage:
@@ -25,8 +23,7 @@ file-service:
 
   security:
     jwt:
-      # WARNING: for challenge/demo only. In real systems this must come from environment.
-      secret: Y2hhbmdlLXRoaXMtc2VjcmV0LWluLXByb2R1Y3Rpb24=
+      # Configure a random Base64-encoded secret (at least 32 bytes).
+      secret: ${FILE_SERVICE_JWT_SECRET:}
       # Access token lifetime in seconds (30 minutes)
       expiration-seconds: 1800
-

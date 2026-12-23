@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+
+# Git for Windows runs hooks in sh; use the native command launchers there.
+if [ -n "${WINDIR:-${windir:-}}" ] && command -v powershell.exe >/dev/null 2>&1; then
+    powershell.exe -NoProfile -NonInteractive -Command '
+        $ErrorActionPreference = "Stop"
+        & mvn clean verify
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Set-Location file-vault-frontend
+        & npm.cmd ci
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & npm.cmd run lint
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & npm.cmd run build
+        exit $LASTEXITCODE
+    '
+    exit $?
+fi
+
+mvn clean verify
+cd file-vault-frontend
+npm ci
+npm run lint
+npm run build

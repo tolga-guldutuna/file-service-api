@@ -1,6 +1,6 @@
 package com.fileservice.auth.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.fileservice.auth.pojo.dto.LoginRequest;
 import com.fileservice.auth.pojo.dto.LoginResponse;
 import com.fileservice.auth.pojo.dto.RegisterUserRequest;
@@ -9,6 +9,7 @@ import com.fileservice.auth.service.AuthService;
 import com.fileservice.common.exception.BusinessException;
 import com.fileservice.common.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.http.HttpStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -161,14 +162,14 @@ class AuthControllerTest {
                     .build();
 
             when(authService.login(any(LoginRequest.class)))
-                    .thenThrow(new BusinessException("Invalid email or password"));
+                    .thenThrow(new BusinessException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
 
             // When & Then
             mockMvc.perform(post(AUTH_BASE_URL + "/login")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andDo(print())
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isUnauthorized());
 
             verify(authService, times(1)).login(any(LoginRequest.class));
         }

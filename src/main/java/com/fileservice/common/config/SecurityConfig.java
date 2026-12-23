@@ -1,6 +1,13 @@
 package com.fileservice.common.config;
 
 import org.springframework.context.annotation.Bean;
+import com.fileservice.common.security.JwtAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.http.HttpStatus;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -14,7 +21,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Spring Security configuration for Spring Boot 3.x
+ * Spring Security configuration for Spring Boot 4.x
  * Handles authentication, authorization, and CORS
  */
 @Configuration
@@ -26,7 +33,7 @@ public class SecurityConfig {
      * CRITICAL: CORS must be configured BEFORE Spring Security processes requests
      */
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtAuthenticationFilter) throws Exception {
         http
                 // ✅ Enable CORS with custom configuration source
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -42,27 +49,30 @@ public class SecurityConfig {
                 // Authorization rules
                 .authorizeHttpRequests(auth -> auth
                         // ✅ CRITICAL: Permit OPTIONS requests (preflight)
-                        .requestMatchers("OPTIONS", "/**").permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
                         // Public endpoints - no authentication required
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-resources/**").permitAll()
-                        .requestMatchers("/h2-console/**").permitAll() // H2 console
 
                         // All other requests require authentication
                         .anyRequest().authenticated()
                 )
 
-                // Disable frame options for H2 console
-                .headers(headers -> headers
-                        .frameOptions(frame -> frame.sameOrigin())
-                );
-
-        // ✅ Add your JWT filter here if you have one
-        // .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(JwtAuthenticationFilter filter) {
+        FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     /**

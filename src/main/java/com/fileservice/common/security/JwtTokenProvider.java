@@ -76,6 +76,11 @@ public class JwtTokenProvider {
      */
     @PostConstruct
     protected void initSigningKey() {
+        if (jwtSecret == null || jwtSecret.isBlank()) {
+            signingKey = Jwts.SIG.HS256.key().build();
+            log.warn("No JWT secret configured; using an ephemeral key. Tokens expire on restart.");
+            return;
+        }
         byte[] keyBytes;
 
         try {
@@ -179,7 +184,7 @@ public class JwtTokenProvider {
         try {
             Claims claims = parseClaims(token);
             Date expiration = claims.getExpiration();
-            return expiration == null || expiration.after(new Date());
+            return expiration != null && expiration.after(new Date());
         } catch (ExpiredJwtException ex) {
             log.debug("JWT token is expired: {}", ex.getMessage());
             return false;

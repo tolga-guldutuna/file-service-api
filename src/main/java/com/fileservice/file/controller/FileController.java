@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -33,13 +34,14 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.security.Principal;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * REST controller exposing file management operations.
  * <p>
- * For the coding challenge the caller passes {@code ownerId} as a request
- * parameter. In a real system this would typically be derived from the
- * authenticated user instead of being supplied explicitly.
+ * Existing ownerId parameters must match the authenticated JWT identity.
  */
 @RestController
 @RequestMapping("/api/files")
@@ -74,8 +76,9 @@ public class FileController {
     @GetMapping
     @Operation(summary = "List files of a user", description = "Returns a lightweight list of files that belong to the specified owner.")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "Files successfully retrieved", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = FileListItemResponse.class))))})
-    public ResponseEntity<List<FileListItemResponse>> listFiles(@Parameter(in = ParameterIn.QUERY, description = "Technical identifier of the file owner. " + "In a production system this would usually be resolved from the authenticated user.", required = true, example = "2")
-                                                                @RequestParam("ownerId") Long ownerId) {
+    public ResponseEntity<List<FileListItemResponse>> listFiles(@Parameter(in = ParameterIn.QUERY, description = "Technical identifier of the file owner, matching the authenticated user.", required = true, example = "2")
+                                                                @RequestParam("ownerId") Long ownerId, Principal principal) {
+        requireOwner(principal, ownerId);
         List<FileListItemResponse> files = fileService.listFiles(ownerId);
         return ResponseEntity.ok(files);
     }
@@ -93,8 +96,8 @@ public class FileController {
     @Operation(summary = "Get file metadata", description = "Fetches detailed metadata for a single file identified by its public id.")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "Metadata successfully retrieved", content = @Content(mediaType = "application/json", schema = @Schema(implementation = FileMetadataResponse.class))), @ApiResponse(responseCode = "404", description = "File not found", content = @Content)})
     public ResponseEntity<FileMetadataResponse> getMetadata(@Parameter(in = ParameterIn.PATH, description = "Public UUID of the file.", required = true, example = "11111111-1111-1111-1111-111111111111")
-                                                            @PathVariable("publicId") String publicId) {
-        FileMetadataResponse metadata = fileService.getFileMetadata(publicId);
+                                                            @PathVariable("publicId") String publicId, Principal principal) {
+        FileMetadataResponse metadata = fileService.getFileMetadata(publicId, authenticatedOwner(principal));
         return ResponseEntity.ok(metadata);
     }
 
@@ -129,10 +132,11 @@ public class FileController {
                       description = "Technical identifier of the file owner.", 
                       required = true, 
                       example = "2")
-            @RequestParam("ownerId") Long ownerId) {
+            @RequestParam("ownerId") Long ownerId, Principal principal) {
+        requireOwner(principal, ownerId);
         
         Resource resource = fileService.loadFileAsResource(publicId, ownerId);
-        FileMetadataResponse metadata = fileService.getFileMetadata(publicId);
+        FileMetadataResponse metadata = fileService.getFileMetadata(publicId, authenticatedOwner(principal));
         
         // Determine content type
         String contentType = metadata.getContentType();
@@ -140,10 +144,14 @@ public class FileController {
             contentType = "application/octet-stream";
         }
         
+        String filename = metadata.getOriginalName().replaceAll("[\\p{Cntrl}]", "_");
+        ContentDisposition disposition = StandardCharsets.US_ASCII.newEncoder().canEncode(filename)
+                ? ContentDisposition.attachment().filename(filename).build()
+                : ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build();
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(contentType))
                 .header(HttpHeaders.CONTENT_DISPOSITION, 
-                       "attachment; filename=\"" + metadata.getOriginalName() + "\"")
+                       disposition.toString())
                 .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(metadata.getSizeBytes()))
                 .body(resource);
     }
@@ -165,7 +173,8 @@ public class FileController {
     public ResponseEntity<FileUploadResult> upload(@Parameter(in = ParameterIn.QUERY, description = "Technical identifier of the file owner.", required = true, example = "2")
                                                    @RequestParam("ownerId") Long ownerId,
                                                    @Parameter(description = "Binary file payload to be uploaded.", required = true)
-                                                   @RequestParam("file") MultipartFile file) {
+                                                   @RequestParam("file") MultipartFile file, Principal principal) {
+        requireOwner(principal, ownerId);
         FileUploadResult result = fileService.uploadFile(ownerId, file);
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
@@ -209,7 +218,8 @@ public class FileController {
             @RequestParam("ownerId") Long ownerId,
             @Parameter(description = "New file content to replace the existing file.", 
                       required = true)
-            @RequestParam("file") MultipartFile file) {
+            @RequestParam("file") MultipartFile file, Principal principal) {
+        requireOwner(principal, ownerId);
         
         FileUploadResult result = fileService.updateFile(publicId, ownerId, file);
         return ResponseEntity.ok(result);
@@ -232,8 +242,25 @@ public class FileController {
     public ResponseEntity<Void> delete(@Parameter(in = ParameterIn.PATH, description = "Public UUID of the file.", required = true, example = "11111111-1111-1111-1111-111111111111")
                                        @PathVariable("publicId") String publicId,
                                        @Parameter(in = ParameterIn.QUERY, description = "Technical identifier of the file owner.", required = true, example = "2")
-                                       @RequestParam("ownerId") Long ownerId) {
+                                       @RequestParam("ownerId") Long ownerId, Principal principal) {
+        requireOwner(principal, ownerId);
         fileService.deleteFile(ownerId, publicId);
         return ResponseEntity.noContent().build();
+    }
+    private Long authenticatedOwner(Principal principal) {
+        if (principal == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        try {
+            return Long.valueOf(principal.getName());
+        } catch (NumberFormatException ex) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    private void requireOwner(Principal principal, Long ownerId) {
+        if (!authenticatedOwner(principal).equals(ownerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
     }
 }

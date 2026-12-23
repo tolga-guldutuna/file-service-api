@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import Layout from '../components/Layout'
 import { useAuth } from '../context/AuthContext'
 import { fileAPI } from '../services/api'
@@ -12,7 +12,6 @@ const Upload = () => {
   
   const [selectedFiles, setSelectedFiles] = useState([])
   const [uploading, setUploading] = useState(false)
-  const [uploadProgress, setUploadProgress] = useState({})
   const [error, setError] = useState('')
   const [dragActive, setDragActive] = useState(false)
 
@@ -34,9 +33,10 @@ const Upload = () => {
   }
 
   const handleFiles = (files) => {
+    if (uploading) return
     const fileArray = Array.from(files)
     const validFiles = []
-    let errors = []
+    const errors = []
 
     fileArray.forEach((file) => {
       const error = validateFile(file)
@@ -45,7 +45,7 @@ const Upload = () => {
       } else {
         validFiles.push({
           file,
-          id: Math.random().toString(36).substr(2, 9),
+          id: Math.random().toString(36).slice(2, 11),
           status: 'pending',
           progress: 0,
         })
@@ -86,6 +86,7 @@ const Upload = () => {
   }
 
   const removeFile = (id) => {
+    if (uploading) return
     setSelectedFiles((prev) => prev.filter((f) => f.id !== id))
   }
 
@@ -94,6 +95,7 @@ const Upload = () => {
 
     setUploading(true)
     setError('')
+    let allCompleted = true
 
     for (const fileObj of selectedFiles) {
       if (fileObj.status === 'completed') continue
@@ -107,10 +109,10 @@ const Upload = () => {
         )
 
         await fileAPI.uploadFile(user.id, fileObj.file, (progressEvent) => {
+          if (!progressEvent.total) return
           const progress = Math.round(
             (progressEvent.loaded * 100) / progressEvent.total
           )
-          setUploadProgress((prev) => ({ ...prev, [fileObj.id]: progress }))
           setSelectedFiles((prev) =>
             prev.map((f) =>
               f.id === fileObj.id ? { ...f, progress } : f
@@ -124,7 +126,8 @@ const Upload = () => {
             f.id === fileObj.id ? { ...f, status: 'completed', progress: 100 } : f
           )
         )
-      } catch (err) {
+      } catch {
+        allCompleted = false
         setSelectedFiles((prev) =>
           prev.map((f) =>
             f.id === fileObj.id ? { ...f, status: 'error' } : f
@@ -137,7 +140,6 @@ const Upload = () => {
     setUploading(false)
 
     // Check if all completed
-    const allCompleted = selectedFiles.every((f) => f.status === 'completed')
     if (allCompleted) {
       setTimeout(() => {
         navigate('/dashboard')
@@ -182,6 +184,7 @@ const Upload = () => {
             <button
               onClick={() => fileInputRef.current?.click()}
               className="btn-primary"
+              disabled={uploading}
             >
               Browse Files
             </button>
@@ -205,7 +208,7 @@ const Upload = () => {
         {/* Error */}
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start space-x-3">
-            <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+            <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
             <p className="text-sm text-red-800 whitespace-pre-line">{error}</p>
           </div>
         )}
@@ -263,6 +266,7 @@ const Upload = () => {
                       <button
                         onClick={() => removeFile(fileObj.id)}
                         className="text-gray-400 hover:text-red-600"
+                        disabled={uploading}
                       >
                         <X className="h-5 w-5" />
                       </button>
