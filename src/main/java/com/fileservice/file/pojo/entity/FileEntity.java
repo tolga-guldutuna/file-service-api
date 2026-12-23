@@ -7,6 +7,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * JPA entity that maps the {@code files} table.
@@ -85,6 +87,7 @@ public class FileEntity {
      * Optional SHA-256 hash of the file contents.
      */
     @Column(name = "sha256_hash", length = 64)
+    @JdbcTypeCode(SqlTypes.CHAR)
     private String sha256Hash;
 
     /**

@@ -8,7 +8,7 @@
 |------------|-------|----------|
 | REST API ile dosya alma | ✅ | `POST /api/files` - multipart/form-data |
 | Sunucuda dosya saklama | ✅ | Structured folder layout: `yyyy/MM/dd/<ext>/<first-letter>/<uuid.ext>` |
-| Veritabanında metadata | ✅ | H2 database with comprehensive schema |
+| Veritabanında metadata | ✅ | PostgreSQL ve Flyway ile kalıcı şema |
 | 5MB boyut sınırı | ✅ | Service-level validation |
 | İzin verilen uzantılar | ✅ | PNG, JPEG, JPG, DOCX, PDF, XLSX |
 | Hata mesajları | ✅ | `BusinessException` + `GlobalExceptionHandler` |
@@ -97,13 +97,55 @@ file-service-api/
 
 ---
 
-## 🏃 Çalıştırma
+## 🏃 Docker Compose ile çalıştırma
+
+PostgreSQL 18, Spring Boot API ve NGINX üzerinde React arayüzü tek Compose projesinde çalışır.
+
+1. Docker Engine/Desktop ve Docker Compose v2 veya daha yeni sürümü çalıştırın.
+2. `.env.example` dosyasını `.env` olarak kopyalayın. `POSTGRES_PASSWORD` ve `FILE_SERVICE_JWT_SECRET` için rastgele değerler oluşturun.
+
+```powershell
+Copy-Item .env.example .env
+$password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+$jwt = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$content = (Get-Content .env -Raw).Replace('POSTGRES_PASSWORD=replace-with-a-unique-password', "POSTGRES_PASSWORD=$password").Replace('FILE_SERVICE_JWT_SECRET=', "FILE_SERVICE_JWT_SECRET=$jwt")
+Set-Content .env -Value $content -Encoding utf8
+docker compose config --quiet
+docker compose up --build -d --wait
+```
+
+Linux/macOS'ta parolayı ve JWT anahtarını `openssl rand -hex 24` ve `openssl rand -base64 32` ile oluşturup `.env` dosyasına yazabilirsiniz.
+
+| Bileşen | Varsayılan adres |
+|---|---|
+| FileVault | http://localhost:3000 |
+| API / Swagger | http://localhost:8080/swagger-ui/index.html |
+| Backend health | http://localhost:8080/actuator/health |
+| PostgreSQL | Compose ağı içinde `postgres:5432` |
+
+Port çakışmasında `.env` içindeki `BACKEND_PORT` veya `FRONTEND_PORT` değerini değiştirin.
+
+```bash
+docker compose ps
+docker compose logs -f backend
+docker compose down
+```
+
+`postgres_data` ve `uploaded_files` isimli kalıcı volume'lar veritabanı ve dosyaları saklar. `docker compose down` bu verileri korur. Volume silme seçeneklerini yalnızca bilinçli olarak veri kaybını kabul ettiğinizde kullanın.
+
+### H2'den PostgreSQL'e geçiş
+
+Mevcut H2 kullanıcıları, parola hash'leri, dosya UUID'leri, metadata ve fiziksel dosyalar için [geçiş aracının rehberini](tools/h2-to-postgres/README.md) kullanın. Önce eski veritabanını ve yükleme dizinini yedekleyin. Geçiş aracı boş, Flyway ile hazırlanmış hedef PostgreSQL şemasına aktarım yapar.
+
+## Yerel geliştirme (Docker dışında)
 
 Gereksinimler: Java 25 LTS, Maven 3.9+, Node.js 24 LTS (veya frontend manifestindeki desteklenen sürüm) ve npm.
 
 ### Backend
 
 ```bash
+# PostgreSQL'i yerel olarak çalıştırın; fileservice veritabanı ve yetkili kullanıcı oluşturun.
+# SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME ve SPRING_DATASOURCE_PASSWORD ayarlayın.
 # Build & Test
 mvn clean test                    # Run all tests
 mvn clean package                 # Build JAR
@@ -113,7 +155,7 @@ mvn spring-boot:run
 
 # Access
 # - Swagger UI: http://localhost:8080/swagger-ui/index.html
-# - H2 metadata database: ./data/file-service-db.mv.db
+# - Health: http://localhost:8080/actuator/health
 ```
 
 ### Frontend
@@ -133,8 +175,8 @@ Tarayıcıdan `http://localhost:3000` adresini açın. İlk kullanımda kayıt o
 - Dosya işlemleri JWT doğrulaması ve kullanıcı sahipliği kontrolü ile korunur. Mevcut `ownerId` parametresi oturumdaki kullanıcıyla eşleşmelidir.
 - Geçersiz oturum veya giriş bilgileri için HTTP 401, izin verilmeyen dosya işlemleri için 403 ve erişilemeyen metadata için 404 kullanılır.
 - Dosya değiştirme işleminde public UUID korunur. Yeni fiziksel dosya ayrı adıyla yazılır, önceki içerik yalnızca başarılı veritabanı işleminin ardından kaldırılır.
-- Yerel veritabanı artık uygulama açılışında silinmez. Geçiş öncesinde `data/` dizinini yedekleyin. Eski BCrypt olmayan örnek hesapların şifreleri devre dışı bırakılır.
-- Varsayılan H2 konsolu kapalıdır. Kayıt ve giriş için API'yi veya frontend'i kullanın.
+- PostgreSQL 18 varsayılan veritabanıdır; Flyway 12.11 ile doğrulanmış sürüm uyumluluğu korunur. Flyway şemayı sürümlendirir ve Hibernate şemayı doğrular; uygulama başlangıcında veri sıfırlanmaz.
+- Eski H2 verileri için bağımsız, isteğe bağlı geçiş aracı bulunur. Geçiş öncesinde `data/` dizinini yedekleyin.
 - Kalıcı oturum doğrulaması için `FILE_SERVICE_JWT_SECRET` ortam değişkenine en az 32 baytlık rastgele Base64 anahtar atayın. Değişken boşsa çalıştırma başına geçici anahtar oluşturulur ve yeniden başlatmada eski tokenlar geçersiz olur.
 
 ### Geliştirme rehberi ve AI araçları
@@ -238,39 +280,7 @@ Postman collection:
 
 ## 📊 Database Schema
 
-### Users Table
-```sql
-CREATE TABLE users (
-    id       BIGINT PRIMARY KEY,
-    email    VARCHAR(255) UNIQUE NOT NULL,
-    password VARCHAR(255) NOT NULL
-);
-```
-
-### Files Table
-```sql
-CREATE TABLE files (
-    id             BIGINT PRIMARY KEY,
-    public_id      VARCHAR(255) UNIQUE NOT NULL,
-    owner_id       BIGINT NOT NULL,
-    original_name  VARCHAR(255) NOT NULL,
-    stored_name    VARCHAR(255) NOT NULL,
-    extension      VARCHAR(10) NOT NULL,
-    content_type   VARCHAR(100) NOT NULL,
-    size_bytes     BIGINT NOT NULL,
-    storage_path   VARCHAR(500) NOT NULL,
-    sha256_hash    CHAR(64),
-    is_temp        BOOLEAN DEFAULT FALSE,
-    expires_at     TIMESTAMP,
-    created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at     TIMESTAMP,
-    
-    FOREIGN KEY (owner_id) REFERENCES users(id),
-    CHECK (size_bytes <= 5242880),  -- 5MB
-    CHECK (extension IN ('PNG', 'JPEG', 'JPG', 'DOCX', 'PDF', 'XLSX'))
-);
-```
+PostgreSQL şemasının kaynağı [Flyway V1 migration](src/main/resources/db/migration/V1__initial_schema.sql) dosyasıdır. Kullanıcı ve dosya tabloları identity sütunları, benzersiz UUID/e-posta, sahiplik foreign key'i, dosya tipi/boyut kısıtları ve zaman dilimi uyumlu zaman damgaları kullanır. Yeni şema değişiklikleri ayrı Flyway migration dosyalarıyla eklenir.
 
 ---
 
@@ -300,12 +310,13 @@ CREATE TABLE files (
 - **Language**: Java 25 LTS
 - **Framework**: Spring Boot 4.2.1
 - **Build Tool**: Maven 3.9+
-- **Database**: H2 (embedded, file-based)
+- **Database**: PostgreSQL 18, Flyway, Spring Data JPA
 - **Security**: Spring Security + JWT (jjwt 0.13.0)
 - **Documentation**: Swagger/OpenAPI 3.0
 - **Frontend**: React 19, React Router 8, Vite 8, Tailwind CSS 4
 - **Testing**: JUnit, Mockito, AssertJ
 - **Code Coverage**: JaCoCo
+- **Containers**: Docker, Docker Compose, NGINX
 
 ---
 

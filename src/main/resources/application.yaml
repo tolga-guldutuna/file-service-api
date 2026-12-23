@@ -5,6 +5,20 @@ spring:
   profiles:
     default: dev
 
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/fileservice}
+    username: ${SPRING_DATASOURCE_USERNAME:fileservice}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+  sql:
+    init:
+      mode: never
+
   jackson:
     time-zone: UTC
     datatype:
@@ -15,6 +29,15 @@ spring:
     multipart:
       max-file-size: 5MB
       max-request-size: 6MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
 
 file-service:
   storage:
